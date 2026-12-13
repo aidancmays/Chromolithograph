@@ -1,10 +1,12 @@
-// Writes into the chromolithograph style buffer (R = style id, G = subject, B = corruption). Drawn by
+// Writes into the chromolithograph style buffer (R = style id, G = subject, B = corruption, A = spot ink). Drawn by
 // ChromolithographFeature after the frame is rendered, so it tests against the camera's depth texture by hand: a
 // fragment hidden behind something else is dropped.
 // Pass 0: a ChromoStyled renderer's style id (R only, so subject and corruption marks underneath stay).
 // Pass 1: a ChromoSubject renderer's mark (G only, so the style underneath stays).
 // Pass 2: a ChromoCorrupted renderer's amount (B only, the most of what's there and this, so overlapping sources add up
 // to the strongest).
+// Pass 3: a ChromoSpotInk renderer's amount (A only, the most of what's there and this): how much it keeps its own
+// colours through Monotone.
 // Lives in a Resources folder so builds include it.
 Shader "Hidden/Chromolithograph/ChromoHints"
 {
@@ -15,6 +17,7 @@ Shader "Hidden/Chromolithograph/ChromoHints"
 
     float _ChromoStyleId; // set globally per draw, so not a material property
     float _ChromoCorruptAmount; // likewise
+    float _ChromoSpotAmount; // likewise
     float4x4 _ChromoView;
     float4x4 _ChromoViewProj;
 
@@ -88,6 +91,22 @@ Shader "Hidden/Chromolithograph/ChromoHints"
             {
                 DepthTest(input);
                 return float4(0.0, 0.0, saturate(_ChromoCorruptAmount), 0.0);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "Spot"
+            ZWrite Off ZTest Always Cull Off Blend One One BlendOp Max ColorMask A
+
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            float4 Frag(Varyings input) : SV_Target
+            {
+                DepthTest(input);
+                return float4(0.0, 0.0, 0.0, saturate(_ChromoSpotAmount));
             }
             ENDHLSL
         }
