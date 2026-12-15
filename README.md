@@ -89,6 +89,13 @@ These are static and optional; the print works without any of them.
   nothing writes them, sky pixels use the plain Look and the default colours. The **Sky Hook** sample drives them from
   a sun light and two colours. If your sky shader draws tonemapped colours, write the inverse-tonemapped colour.
 - **`ChromoStrip`**: a vignette in which the inks flake away to bare paper (for exhaustion or damage effects).
+- **Monotone and Veil** (`ChromoVeil`, from code): `SetMonotone(amount, ink, paper, paperLift, curve)` reprints the
+  frame in one ink; `SetVeil(mask, worldXZ, mist, amount, clearAt, softness)` covers whatever stands where the mask's
+  red is low (and the sky) in mist. Globals: `_ChromoMono`, `_ChromoMonoInk`, `_ChromoMonoPaper`, `_ChromoVeilMap`,
+  `_ChromoVeil1` (amount, clear at, softness, mask on), `_ChromoVeil2` (window min x, min z, max x, max z),
+  `_ChromoVeilColor`.
+- **Spot ink** (`ChromoSpotInk` component): the object keeps its own colours through Monotone, so one thing can stand
+  out in colour from a one-ink view.
 - **Corruption map**: a world-space corruption texture can be fed as shader globals
   `_ChromoCorruptionMap` (R8, sampled in world XZ), `_ChromoCorruptionMap1` = (1 / window size in metres,
   window min x, window min z, 1 = on) and `_ChromoCorruptionMap2` = (window max x, window max z). The print takes the

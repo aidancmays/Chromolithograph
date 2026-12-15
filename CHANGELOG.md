@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.0] - 2026-12-12
+
+- `ChromoSpotInk`: an object (and its children) that keeps its own colours while the print is redrawn in one ink
+  (Monotone), like a spot of a second ink on a monotone plate. `amount` 0..1, can change every frame. Written to the
+  style buffer's alpha (ChromoHints pass 3, "Spot"); with Monotone off it changes nothing.
+
+## [0.4.0] - 2026-12-11
+
+- `ChromoVeil`: two whole-print changes a game can switch on from code.
+  - **Monotone** (`SetMonotone` / `ClearMonotone`): the finished print redrawn in one ink on a chosen paper, its lightest
+    tones lifted out to bare paper.
+  - **Veil** (`SetVeil` / `ClearVeil`): dense mist over everything standing where a top-down world mask is dark, and
+    over the sky, ragged with the paper's mottle, so an area can end in a wall of fog.
+  Both are off by default; existing prints are unchanged. The exhaustion vignette is still painted over them.
+
 ## [0.3.0] - 2026-11-23
 
 - Visibility hook for fog: when another pass shares `_ChromoVisibility` (how much of each pixel shows through, with

@@ -158,8 +158,8 @@ namespace Chromolithograph
             {
                 public Renderer renderer;
                 public int submeshes;
-                public float id; // pass 0: the style id; pass 2: the corruption amount
-                public int pass; // ChromoHints.shader: 0 = style id, 1 = subject mark, 2 = corruption
+                public float id; // pass 0: the style id; pass 2: the corruption amount; pass 3: the spot ink amount
+                public int pass; // ChromoHints.shader: 0 = style id, 1 = subject mark, 2 = corruption, 3 = spot ink
             }
 
             class HintsData
@@ -264,6 +264,7 @@ namespace Chromolithograph
                 using (GatherStylesMarker.Auto()) drawCount = ChromoPrintStats.SkipStyles ? 0 : GatherStyles();
                 using (GatherSubjectsMarker.Auto()) drawCount = GatherSubjects(drawCount);
                 if (corruptionOn) using (GatherCorruptedMarker.Auto()) drawCount = GatherCorrupted(drawCount);
+                drawCount = GatherSpots(drawCount);
                 using (FillMarker.Auto()) FillProperties(block, cameraData);
                 if (!linesOnly)
                 {
@@ -275,7 +276,8 @@ namespace Chromolithograph
 
                 // The style buffer: R = style id per pixel (0 = the plain Look), drawn from shaders' ChromoHints passes
                 // and ChromoStyled renderers; G = 1 on subjects (ChromoSubject); B = corruption (ChromoCorrupted), the
-                // most of any source. Subjects and corruption are drawn last, each only into its own channel.
+                // most of any source; A = spot ink (ChromoSpotInk), the most of any source. Subjects, corruption and spot ink
+                // are drawn last, each only into its own channel.
                 RenderTextureDescriptor hintsDesc = cameraData.cameraTargetDescriptor;
                 hintsDesc.graphicsFormat = GraphicsFormat.R8G8B8A8_UNorm;
                 hintsDesc.depthStencilFormat = GraphicsFormat.None;
@@ -339,6 +341,7 @@ namespace Chromolithograph
                             if (draw.renderer == null) continue;
                             if (draw.pass == 0) context.cmd.SetGlobalFloat(Ids.StyleId, draw.id);
                             else if (draw.pass == 2) context.cmd.SetGlobalFloat(Ids.CorruptAmount, draw.id);
+                            else if (draw.pass == 3) context.cmd.SetGlobalFloat(Ids.SpotAmount, draw.id);
                             for (int sub = 0; sub < draw.submeshes; sub++)
                                 context.cmd.DrawRenderer(draw.renderer, d.material, sub, draw.pass);
                         }
@@ -590,6 +593,30 @@ namespace Chromolithograph
                         draws[count++] = new StyledDraw
                         {
                             renderer = renderer, submeshes = Mathf.Max(1, sharedMaterials.Count), id = Mathf.Clamp01(corrupted.amount), pass = 2,
+                        };
+                    }
+                }
+                return count;
+            }
+
+            /// <summary>Adds the visible, enabled renderers of ChromoSpotInk objects with any amount, after count.</summary>
+            int GatherSpots(int count)
+            {
+                IReadOnlyList<ChromoSpotInk> all = ChromoSpotInk.All;
+                for (int s = 0; s < all.Count; s++)
+                {
+                    ChromoSpotInk spot = all[s];
+                    if (spot == null || spot.amount <= 0f) continue;
+                    IReadOnlyList<Renderer> renderers = spot.Renderers;
+                    for (int r = 0; r < renderers.Count; r++)
+                    {
+                        Renderer renderer = renderers[r];
+                        if (renderer == null || !InView(renderer)) continue;
+                        renderer.GetSharedMaterials(sharedMaterials);
+                        if (count == draws.Length) System.Array.Resize(ref draws, count * 2);
+                        draws[count++] = new StyledDraw
+                        {
+                            renderer = renderer, submeshes = Mathf.Max(1, sharedMaterials.Count), id = Mathf.Clamp01(spot.amount), pass = 3,
                         };
                     }
                 }
@@ -855,6 +882,7 @@ namespace Chromolithograph
             public static readonly int HintsViewProj = Shader.PropertyToID("_ChromoViewProj");
             public static readonly int StyleId = Shader.PropertyToID("_ChromoStyleId");
             public static readonly int CorruptAmount = Shader.PropertyToID("_ChromoCorruptAmount");
+            public static readonly int SpotAmount = Shader.PropertyToID("_ChromoSpotAmount");
             public static readonly int CrumpleTex = Shader.PropertyToID("_CrumpleTex");
             public static readonly int Corrupt1 = Shader.PropertyToID("_Corrupt1");
             public static readonly int CorruptionMap1 = Shader.PropertyToID("_ChromoCorruptionMap1");

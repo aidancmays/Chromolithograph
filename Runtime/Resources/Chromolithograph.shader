@@ -88,7 +88,7 @@ Shader "Hidden/Chromolithograph/Chromolithograph"
         float4 _Paint4;        // wash raggedness, edge colour raggedness, edge colour hardness, grain
         float4 _Paint5;        // pooling, blotch size (half screen heights), blotch drift offset xy
         TEXTURE2D(_ChromoHints);    // R: style id per pixel (id / 255), 0 = the palette's Look; G: 1 on subjects;
-                                    // B: how corrupted (ChromoCorrupted)
+                                    // B: how corrupted (ChromoCorrupted); A: spot ink (ChromoSpotInk)
         float4 _ChromoSubject;      // subject hold, background fade (Look, not per style)
         // Corruption (Corruption Plan 3.2; the Look's Corruption settings, not per style).
         TEXTURE2D(_CrumpleTex);     // ChromoCrumple: R creases, G facet tone, B bloom field, A dendrite field
@@ -106,6 +106,16 @@ Shader "Hidden/Chromolithograph/Chromolithograph"
         TEXTURE2D(_ChromoCorruptionMap);
         float4 _ChromoCorruptionMap1;  // 1 / window size (m), window min x, min z, on
         float4 _ChromoCorruptionMap2;  // window max x, max z
+        // Veil (ChromoVeil): a top-down world mask, set globally by the game. Where it is dark the print is covered by
+        // dense mist, so areas can be hidden behind a wall of fog. x of _ChromoVeil1 = 0 when it's off.
+        TEXTURE2D(_ChromoVeilMap);
+        float4 _ChromoVeil1;        // amount, mask value that is half clear, softness, 1 = a mask is set
+        float4 _ChromoVeil2;        // mask window min x, min z, max x, max z
+        float4 _ChromoVeilColor;    // the mist (linear)
+        // Monotone (ChromoVeil): the finished print redrawn in one ink on paper. x = 0 when it's off.
+        float4 _ChromoMono;         // amount, paper lift (share of the lightest tones left as bare paper), ink curve
+        float4 _ChromoMonoInk;      // the one ink (linear)
+        float4 _ChromoMonoPaper;    // the paper it's printed on (linear), a = how much it replaces the palette's paper
         // Moving objects (ChromoMoving): where they are on screen, the position and normal their texture is mapped from,
         // which travel with them instead of staying in the world. a = 1 where a moving object is drawn.
         TEXTURE2D_FLOAT(_ChromoMotionPos);
@@ -114,6 +124,7 @@ Shader "Hidden/Chromolithograph/Chromolithograph"
         static int StyleId;         // mode (ChromoDebug.View), ink
         static float Subject;       // 1 where a ChromoSubject is drawn
         static float Corrupt;       // how corrupted this pixel's object is (0..1), before the feathered edge
+        static float Spot;          // how much this pixel's object keeps its own colours through Monotone (ChromoSpotInk)
         // Fog (or anything else that hides the scene) can say how much of each pixel shows through: a global texture
         // _ChromoVisibility (r: 1 = clear, 0 = hidden), used while _ChromoVisibilityOn is 1 (the print sets it back to 0
         // after each frame). Where the scene is hidden, its lines, hatching and grain fade, leaving flat washes.
@@ -181,10 +192,11 @@ Shader "Hidden/Chromolithograph/Chromolithograph"
         void LoadStyle(float2 uv)
         {
             uint2 pixel = min(uint2(uv * _ScaledScreenParams.xy), uint2(_ScaledScreenParams.xy) - 1);
-            float3 hint = LOAD_TEXTURE2D(_ChromoHints, pixel).rgb;
+            float4 hint = LOAD_TEXTURE2D(_ChromoHints, pixel);
             StyleId = min((int)round(hint.r * 255.0), MAX_STYLES - 1);
             Subject = hint.g;
             Corrupt = hint.b;
+            Spot = hint.a;
             LoadSlot(StyleId);
         }
 
@@ -962,6 +974,37 @@ Shader "Hidden/Chromolithograph/Chromolithograph"
                 }
                 key *= 1.0 - shadowLaid;
                 result *= lerp(1.0, _KeyColor.rgb, key);
+            }
+
+            // Monotone: the whole print redrawn in a single ink, light tones lifted out to bare paper. Spot-inked
+            // objects (ChromoSpotInk) keep their own colours, printed over it.
+            [branch] if (mode == 0 && _ChromoMono.x > 0.0)
+            {
+                float paperLuma = max(SrgbLuma(_PaperColor.rgb), 1e-3);
+                float inked = saturate(1.0 - SrgbLuma(result) / paperLuma);
+                inked = saturate((inked - _ChromoMono.y) / max(1.0 - _ChromoMono.y, 1e-3));
+                inked = pow(inked, max(_ChromoMono.z, 0.05));
+                float3 sheetColor = lerp(_PaperColor.rgb, _ChromoMonoPaper.rgb, _ChromoMonoPaper.a);
+                sheetColor *= 1.0 + (sheet.r - 0.5) * 0.14 * _Print2.y;
+                result = lerp(result, lerp(sheetColor, _ChromoMonoInk.rgb, inked), _ChromoMono.x * (1.0 - Spot));
+            }
+
+            // Veil: where the world mask is dark (and in the sky), dense mist covers the print, ragged with the paper's
+            // mottle, so the boundary reads as a wall of fog.
+            [branch] if (mode == 0 && _ChromoVeil1.x > 0.0)
+            {
+                float seen = 0.0;
+                float2 xz = space.world.xz;
+                float2 size = _ChromoVeil2.zw - _ChromoVeil2.xy;
+                if (!sky && _ChromoVeil1.w > 0.0 && all(xz > _ChromoVeil2.xy) && all(xz < _ChromoVeil2.zw))
+                    seen = SAMPLE_TEXTURE2D_LOD(_ChromoVeilMap, chromo_linear_clamp_sampler, (xz - _ChromoVeil2.xy) / max(size, 1e-3), 0).r;
+                else if (_ChromoVeil1.w <= 0.0)
+                    seen = 1.0;
+                float soft = max(_ChromoVeil1.z, 1e-3);
+                float rag = (mottles.g - 0.5) * soft * 1.5 + (keyGrain - 0.5) * soft * 0.5;
+                float clear = smoothstep(_ChromoVeil1.y - soft, _ChromoVeil1.y + soft, seen + rag);
+                float3 mist = _ChromoVeilColor.rgb * (1.0 + (sheet.r - 0.5) * 0.1 * _Print2.y);
+                result = lerp(result, mist, (1.0 - clear) * _ChromoVeil1.x);
             }
 
             // The exhaustion vignette, painted on as a last wash of opaque body colour over the print: its own inner
